@@ -190,17 +190,19 @@
 
   // Canvas: keep the original internal stage coordinates. The visible band is a
   // tight window (VIEW_TOP..VIEW_TOP+BASE_H) around the diagram; drawing math is
-  // unchanged and uses the absolute internal coords above.
+  // unchanged and uses the absolute internal coords above. The band is chosen so
+  // the whole setup (observer head/feet, rays, ball, arc, alpha label) is centered
+  // vertically with roughly equal top/bottom margins.
   const BASE_W = 960;
-  const VIEW_TOP = 150;
-  const BASE_H = 140;
+  const VIEW_TOP = 156;
+  const BASE_H = 148;
 
   // Reused exported person bitmap (sprites/DefineSprite_66). The export faces LEFT
   // (away from the ball), so it is drawn flipped horizontally to face the ball on
   // the right. The eye/sextant pixel is anchored to the observer origin
   // (originX, centerY) so the triangle's vertex (the tangent rays) originates from
   // the eye. Eye-point measured from the export.
-  const PERSON_SCALE = 0.15;
+  const PERSON_SCALE = 0.18;
   const PERSON_EYE_X = 95;   // px within the 200x591 export (eye / sextant eyepiece)
   const PERSON_EYE_Y = 41;
 
@@ -467,40 +469,58 @@
     const pr = rInPixels * state.diameter / 2;
     return { x: originX + distPx, y: centerY, r: pr };
   }
+  let dragPointerId = null;
+
   canvas.addEventListener("pointerdown", function (ev) {
+    // Only the primary (left / single-finger) button starts a drag; ignore
+    // right/middle clicks (mouse) so the context menu still works (Safari/macOS).
+    if (ev.button != null && ev.button > 0) return;
     const p = toInternal(ev);
     const b = ballGeom();
     const grab = Math.max(b.r + 4, 16);                // small balls still grabbable
     if (Math.hypot(p.x - b.x, p.y - b.y) <= grab) {
       dragging = true;
+      dragPointerId = ev.pointerId;
       xOffset = p.x - b.x;                             // AS: _xmouse - _x
-      canvas.setPointerCapture(ev.pointerId);
+      // Pointer capture is a best-effort nicety; the window-level listeners below
+      // drive the drag regardless, so behavior is identical even where capture
+      // is flaky (older WebKit). Hence the try/catch.
+      try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
       canvas.style.cursor = "grabbing";
       ev.preventDefault();
     }
   });
+
+  // Hover cursor only (when not dragging) -- on the canvas itself.
   canvas.addEventListener("pointermove", function (ev) {
-    if (!dragging) {
-      const p = toInternal(ev);
-      const b = ballGeom();
-      canvas.style.cursor =
-        (Math.hypot(p.x - b.x, p.y - b.y) <= Math.max(b.r + 4, 16)) ? "grab" : "default";
-      return;
-    }
+    if (dragging) return;
+    const p = toInternal(ev);
+    const b = ballGeom();
+    canvas.style.cursor =
+      (Math.hypot(p.x - b.x, p.y - b.y) <= Math.max(b.r + 4, 16)) ? "grab" : "default";
+  });
+
+  // The actual drag is handled at the window level so it keeps tracking even if
+  // the pointer leaves the canvas and regardless of pointer-capture quirks. One
+  // code path serves mouse, touch, and pen on every browser (Safari included).
+  window.addEventListener("pointermove", function (ev) {
+    if (!dragging || (dragPointerId !== null && ev.pointerId !== dragPointerId)) return;
     const p = toInternal(ev);
     // AS: setDistance((_xmouse - xOffset - originX) / rInPixels)
     setDistance((p.x - xOffset - originX) / rInPixels);
     ev.preventDefault();
-  });
+  }, { passive: false });
+
   function endDrag(ev) {
-    if (!dragging) return;
+    if (!dragging || (dragPointerId !== null && ev.pointerId !== dragPointerId)) return;
     dragging = false;
+    dragPointerId = null;
     canvas.style.cursor = "grab";
     try { canvas.releasePointerCapture(ev.pointerId); } catch (e) {}
     announce();
   }
-  canvas.addEventListener("pointerup", endDrag);
-  canvas.addEventListener("pointercancel", endDrag);
+  window.addEventListener("pointerup", endDrag);
+  window.addEventListener("pointercancel", endDrag);
 
   /* =========================================================================
    * SECTION 9 -- CONTROL WIRING

@@ -71,9 +71,18 @@ body { font-size: 1.125rem; }
   display: block;
   width: 100%;
   height: auto;
+  /* Canvas has an intrinsic ratio from its width/height attributes, so it scales
+     correctly even where the aspect-ratio property is unsupported (older WebKit);
+     aspect-ratio (set in JS) is just belt-and-suspenders. */
   background: var(--background-color, #ffffff);
   /* Dragging the ball must not scroll/zoom the page on touch devices. */
   touch-action: none;
+  /* Dragging on the canvas must not select page text / trigger the iOS callout
+     (Safari / macOS). */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   cursor: default;
 }
 
