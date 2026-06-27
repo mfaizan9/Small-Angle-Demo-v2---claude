@@ -223,7 +223,13 @@
   /* =========================================================================
    * SECTION 3 -- STATE + EASERS
    * ======================================================================= */
+  // state = immediate values (drive slider, ARIA, readouts, equation).
+  // disp  = eased display values (drive ONLY the canvas drawing) so the ball/rays/
+  //         arc glide. The original Flash eased preset transitions; per request the
+  //         easing now also applies to slider and ball-drag changes. Easing the
+  //         picture (not the form controls) keeps the slider fully accessible.
   const state = { distance: INIT_DISTANCE, diameter: INIT_DIAMETER };
+  const disp  = { distance: INIT_DISTANCE, diameter: INIT_DIAMETER };
   const distanceEaser = new CubicEasingClass(INIT_DISTANCE);
   const diameterEaser = new CubicEasingClass(INIT_DIAMETER);
   let animating = false;
@@ -284,8 +290,12 @@
     ctx.clearRect(0, VIEW_TOP, BASE_W, BASE_H);
 
     // Geometry (SmallAngleDemo.refresh) -----------------------------------
-    const distPx = rInPixels * state.distance;          // distance in px
-    const pr = rInPixels * state.diameter / 2;          // ball radius in px
+    // The canvas draws from the EASED display values (disp) so the ball, rays,
+    // arc, and alpha glide smoothly. The HTML readouts/slider/aria use the
+    // immediate values (state) -- see updateReadouts -- so they stay accurate and
+    // accessible while the picture catches up.
+    const distPx = rInPixels * disp.distance;           // distance in px
+    const pr = rInPixels * disp.diameter / 2;           // ball radius in px
     const ballX = originX + distPx;
     const theta = Math.asin(pr / distPx);               // half-angle
     const a = Math.sqrt(distPx * distPx - pr * pr);     // dist to tangent point
@@ -352,9 +362,15 @@
     const dStr = toFixed(state.diameter, 1);
     const rStr = toFixed(state.distance, 1);
 
-    // Slider value outputs.
+    // Slider value outputs (visual).
     distValue.textContent = rStr;
     diaValue.textContent = dStr;
+
+    // Spoken value WITH unit for the sliders (the <label> gives the quantity name).
+    // Kept in sync with the visible value/precision so screen readers never read a
+    // bare number. "units" is the sim's own unit word.
+    distRange.setAttribute("aria-valuetext", rStr + " units");
+    diaRange.setAttribute("aria-valuetext", dStr + " units");
 
     // Equation (constant "206,265" verbatim from the source; words "linear
     // diameter" / "distance" verbatim). Only re-typeset when the string changes.
@@ -384,36 +400,41 @@
   function syncDistanceUI() { distRange.value = String(state.distance); }
   function syncDiameterUI() { diaRange.value = String(state.diameter); }
 
-  // setDistance / setDiameter: snap, re-init the easer to the new value, redraw.
-  function setDistance(x) {
+  // applyDistance / applyDiameter: set the immediate value (snap + update slider,
+  // ARIA, readouts), then either EASE the canvas toward it (animate) or jump the
+  // canvas there instantly. Used by the slider, the ball drag, and the presets.
+  function applyDistance(x, animate) {
     state.distance = snap(x, DIST_MIN, DIST_MAX);
-    distanceEaser.init(state.distance);
     syncDistanceUI();
-    refresh();
+    updateReadouts();
+    if (animate && !reduceMotion.matches) {
+      const now = getTimer();
+      distanceEaser.setTarget(now, null, now + distanceEaseTime, state.distance);
+      ensureAnimating();
+    } else {
+      distanceEaser.init(state.distance);
+      disp.distance = state.distance;
+      draw();
+    }
   }
-  function setDiameter(d) {
+  function applyDiameter(d, animate) {
     state.diameter = snap(d, DIA_MIN, DIA_MAX);
-    diameterEaser.init(state.diameter);
     syncDiameterUI();
-    refresh();
+    updateReadouts();
+    if (animate && !reduceMotion.matches) {
+      const now = getTimer();
+      diameterEaser.setTarget(now, null, now + diameterEaseTime, state.diameter);
+      ensureAnimating();
+    } else {
+      diameterEaser.init(state.diameter);
+      disp.diameter = state.diameter;
+      draw();
+    }
   }
 
-  // easeToDistance / easeToDiameter: smooth 300 ms ease (preset buttons). With
-  // reduced motion, jump straight to the end state instead.
-  function easeToDistance(x) {
-    if (reduceMotion.matches) { setDistance(x); return; }
-    const now = getTimer();
-    distanceEaser.setTarget(now, null, now + distanceEaseTime, x);
-    ensureAnimating();
-  }
-  function easeToDiameter(d) {
-    if (reduceMotion.matches) { setDiameter(d); return; }
-    const now = getTimer();
-    diameterEaser.setTarget(now, null, now + diameterEaseTime, d);
-    ensureAnimating();
-  }
-
-  // easeOnEnterFrame -> rAF loop, run only while an ease is active.
+  // easeOnEnterFrame -> rAF loop, run only while an ease is active. It advances the
+  // eased DISPLAY values (disp) and redraws the canvas; the HTML readouts already
+  // reflect the immediate state and are not touched per-frame.
   function ensureAnimating() {
     if (animating) return;
     animating = true;
@@ -421,27 +442,28 @@
   }
   function animTick() {
     const now = getTimer();
-    const nx = distanceEaser.getValue(now);
-    const nd = diameterEaser.getValue(now);
-    let changed = false;
-    if (nx !== state.distance) { state.distance = snap(nx, DIST_MIN, DIST_MAX); syncDistanceUI(); changed = true; }
-    if (nd !== state.diameter) { state.diameter = snap(nd, DIA_MIN, DIA_MAX); syncDiameterUI(); changed = true; }
-    if (changed) refresh();
+    disp.distance = distanceEaser.getValue(now);
+    disp.diameter = diameterEaser.getValue(now);
+    draw();
 
     if (now >= distanceEaser.xEnd && now >= diameterEaser.xEnd) {
       animating = false;
-      announce();                 // announce the settled state
+      disp.distance = state.distance;   // land exactly on the committed value
+      disp.diameter = state.diameter;
+      draw();
     } else {
       requestAnimationFrame(animTick);
     }
   }
 
-  // onReset: restore the exact initial state (distance 40, diameter 2).
+  // onReset: restore the exact initial state (distance 40, diameter 2), no ease.
   function onReset() {
     animating = false;
     state.distance = INIT_DISTANCE;
-    distanceEaser.init(INIT_DISTANCE);
     state.diameter = INIT_DIAMETER;
+    disp.distance = INIT_DISTANCE;
+    disp.diameter = INIT_DIAMETER;
+    distanceEaser.init(INIT_DISTANCE);
     diameterEaser.init(INIT_DIAMETER);
     syncDistanceUI();
     syncDiameterUI();
@@ -465,8 +487,9 @@
     };
   }
   function ballGeom() {
-    const distPx = rInPixels * state.distance;
-    const pr = rInPixels * state.diameter / 2;
+    // Use the DRAWN (eased) position so hit-testing matches the ball you can see.
+    const distPx = rInPixels * disp.distance;
+    const pr = rInPixels * disp.diameter / 2;
     return { x: originX + distPx, y: centerY, r: pr };
   }
   let dragPointerId = null;
@@ -506,8 +529,9 @@
   window.addEventListener("pointermove", function (ev) {
     if (!dragging || (dragPointerId !== null && ev.pointerId !== dragPointerId)) return;
     const p = toInternal(ev);
-    // AS: setDistance((_xmouse - xOffset - originX) / rInPixels)
-    setDistance((p.x - xOffset - originX) / rInPixels);
+    // AS: setDistance((_xmouse - xOffset - originX) / rInPixels). Animated so the
+    // ball eases toward the pointer (per request to ease drag too).
+    applyDistance((p.x - xOffset - originX) / rInPixels, true);
     ev.preventDefault();
   }, { passive: false });
 
@@ -525,18 +549,24 @@
   /* =========================================================================
    * SECTION 9 -- CONTROL WIRING
    * ======================================================================= */
-  // Sliders: 'input' updates live (drag); 'change' commits (announce).
-  distRange.addEventListener("input", function () { setDistance(parseFloat(distRange.value)); });
-  distRange.addEventListener("change", function () { setDistance(parseFloat(distRange.value)); announce(); });
-  diaRange.addEventListener("input", function () { setDiameter(parseFloat(diaRange.value)); });
-  diaRange.addEventListener("change", function () { setDiameter(parseFloat(diaRange.value)); announce(); });
+  // Sliders: 'input' updates live and eases the picture; 'change' commits (announce).
+  distRange.addEventListener("input", function () { applyDistance(parseFloat(distRange.value), true); });
+  distRange.addEventListener("change", function () { applyDistance(parseFloat(distRange.value), true); announce(); });
+  diaRange.addEventListener("input", function () { applyDiameter(parseFloat(diaRange.value), true); });
+  diaRange.addEventListener("change", function () { applyDiameter(parseFloat(diaRange.value), true); announce(); });
 
-  // Preset buttons -> easeToDistance / easeToDiameter (the original changeHandlers).
+  // Preset buttons -> ease the picture to the preset value (the original changeHandlers).
   document.querySelectorAll(".sim-preset").forEach(function (btn) {
+    // Descriptive accessible name so the screen reader speaks the quantity + value
+    // + unit instead of a bare number ("20" -> "Set distance to 20 units").
+    const kind = btn.getAttribute("data-kind");
+    const val = btn.getAttribute("data-value");
+    btn.setAttribute("aria-label", "Set " + kind + " to " + val + " units");
     btn.addEventListener("click", function () {
       const v = parseFloat(btn.getAttribute("data-value"));
-      if (btn.getAttribute("data-kind") === "distance") easeToDistance(v);
-      else easeToDiameter(v);
+      if (kind === "distance") applyDistance(v, true);
+      else applyDiameter(v, true);
+      announce();
     });
   });
 
@@ -545,6 +575,25 @@
 
   // Keep the alpha label aligned (and backing crisp) on resize / zoom.
   window.addEventListener("resize", function () { setupCanvas(); refresh(); });
+
+  /* =========================================================================
+   * SECTION 9b -- KEEP MATHJAX OUT OF THE TAB ORDER
+   * =========================================================================
+   * With the menu enabled, MathJax makes every mjx-container focusable
+   * (tabindex="0"). That put the decorative angle label alpha (and the
+   * aria-hidden equation) into the keyboard tab order. We set tabindex="-1" on
+   * the sim's MathJax containers so tabbing skips them. Right-clicking still
+   * opens the MathJax context menu (we don't touch the contextmenu handler).
+   */
+  function suppressMathTabstops() {
+    document.querySelectorAll("mjx-container[tabindex]").forEach(function (c) {
+      if (c.getAttribute("tabindex") !== "-1") c.setAttribute("tabindex", "-1");
+    });
+  }
+  const _mjxObserver = new MutationObserver(suppressMathTabstops);
+  _mjxObserver.observe(document.body, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ["tabindex"]
+  });
 
   /* =========================================================================
    * SECTION 10 -- BOOT
@@ -561,6 +610,7 @@
     syncDiameterUI();
     refresh();
     announce();
+    suppressMathTabstops();
   }
 
   // Boot once MathJax is ready (so equation + alpha label typeset), with fallbacks.

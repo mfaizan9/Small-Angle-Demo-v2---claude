@@ -14,57 +14,35 @@ body { font-size: 1.125rem; }
 .panel__heading { font-size: 1.25rem; padding-left: 1.25rem; }
 .control-fieldset__legend { font-size: 1.1rem; }
 
-/* ---- Responsive panel grid ----
-   Narrow (phone / tablet portrait): one stacked column -> Diagram, Distance,
-   Diameter. Web (wide): Diagram fills the left column while Distance and Diameter
-   stack in the right column. The Diagram spans both right-column rows, so its
-   height equals the two control panels combined and all top/bottom edges line up;
-   1fr 1fr rows + stretch keep Distance and Diameter equal height (and they share
-   the column, so equal width). Never edits the foundation. */
-.sim-layout { display: block; }
-
-.sim-grid {
-  display: grid;
-  gap: 0.5rem;
-  grid-template-columns: 1fr;
-  grid-template-areas:
-    "diagram"
-    "distance"
-    "diameter";
+/* ---- Layout ----
+   Diagram is full width on top (keeps the wide/short diagram and its ball legible).
+   Distance and Diameter sit below in the foundation .app-layout, which puts them
+   side by side on PC and collapses them to stacked at the foundation's OWN 56rem
+   breakpoint -- so the multi-column RESPONSIVENESS is the template's and there are
+   no sim-specific breakpoints here (update the template, every sim follows).
+   The only additions below are cosmetic gaps (they don't affect the collapse), set
+   equal so Diagram->controls and Distance->Diameter spacing match. */
+.sim-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;                       /* Diagram -> controls row */
 }
-.sim-grid > .panel { min-width: 0; margin-bottom: 0; }
-.sim-area-diagram  { grid-area: diagram; }
-.sim-area-distance { grid-area: distance; }
-.sim-area-diameter { grid-area: diameter; }
-
-@media (min-width: 60rem) {
-  .sim-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem);
-    grid-template-rows: 1fr 1fr;
-    grid-template-areas:
-      "diagram distance"
-      "diagram diameter";
-    align-items: stretch;
-  }
-  /* Center the diagram's content vertically in its tall (spanned) box so the
-     canvas sits between the aligned top/bottom edges. */
-  .sim-area-diagram { display: flex; flex-direction: column; }
-  .sim-diagram-body {
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-  }
+.sim-controls-row {
+  gap: 0.5rem;                       /* Distance <-> Diameter (side by side or stacked) */
+  padding-top: 0;                    /* drop .app-layout's 0.25rem so the Diagram->controls
+                                        gap equals the Distance<->Diameter gap */
 }
+.sim-panel { min-width: 0; }
 
 /* ---- Diagram panel ---- */
 .sim-canvas-wrap { line-height: 0; padding: 0.5rem 1rem 1rem; }
 
-/* position:relative so the (HTML/MathJax) alpha label can overlay the canvas. */
+/* position:relative so the (HTML/MathJax) alpha label can overlay the canvas.
+   No max-width cap: the canvas fills the full-width diagram panel so the ball is
+   as large as the geometry allows. */
 .sim-canvas-stage {
   position: relative;
   width: 100%;
-  max-width: 60rem;
   margin: 0 auto;
 }
 #stage-canvas {

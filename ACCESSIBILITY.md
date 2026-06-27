@@ -45,22 +45,29 @@ unmodified.
 - Tab order: Skip link → masthead (Reset / About) → distance slider → distance
   presets → diameter slider → diameter presets. Focus is never trapped; the
   masthead dialog manages its own focus and Escape.
+- **MathJax containers are kept OUT of the tab order.** With its menu enabled,
+  MathJax makes every `mjx-container` focusable (`tabindex="0"`), which had put the
+  decorative angle label α and the aria-hidden equation into the tab order. A small
+  `MutationObserver` sets `tabindex="-1"` on the sim's MathJax containers so tabbing
+  skips them; right-clicking still opens the MathJax context menu.
 - **Both sliders are native `<input type="range">`**, so they are fully
   keyboard-operable for free: ← / ↓ decrement, → / ↑ increment (step 0.1),
   PageUp / PageDown larger steps, Home / End for min / max. Tab moves away
   cleanly. No custom slider was needed, so no foundation override was required.
 - **Drag parity:** the ball can be dragged with pointer or touch; the distance
-  slider is its exact keyboard equivalent (both mutate the same `state.distance`
-  through `setDistance`, with identical clamp + 0.1 snapping).
+  slider is its exact keyboard equivalent (both go through `applyDistance`, with
+  identical clamp + 0.1 snapping).
 - Focus is visible via the foundation `:focus-visible` ring. Canvas pointer
   handlers use pointer capture and never steal focus from the controls.
 
 ## Timing / motion (2.2.2 / 2.3.3)
-- The only motion is the brief **300 ms** ease when a preset button is pressed —
-  far under 5 s and nothing flashes. No Pause control is needed (no long-running
-  or looping animation).
-- `prefers-reduced-motion: reduce` is honored: preset buttons jump straight to
-  the end state (no ease).
+- Motion is the brief **300 ms** cubic ease of the canvas picture when distance or
+  diameter changes (presets, slider, or ball drag) — far under 5 s, nothing flashes.
+  Only the canvas drawing eases; the slider, its ARIA value, and the readouts update
+  immediately, so the easing never delays the value announced to a screen reader.
+  No Pause control is needed (no long-running or looping animation).
+- `prefers-reduced-motion: reduce` is honored: changes jump straight to the end
+  state (no ease).
 
 ## Live region (status)
 - A polite `aria-live` region (`#stage-desc`) announces the settled state on
@@ -74,13 +81,12 @@ unmodified.
 - Touch targets (sliders, buttons) are ≥ 44 px (2.75 rem) via the foundation
   `.button` rules and sim slider sizing; no hover-only affordances.
 
-## Responsiveness
-- Web/wide (≥ 60rem): Diagram in the left column; Distance and Diameter stacked in
-  the right column with equal width and height; the Diagram's height equals the two
-  combined (edges aligned). Below 60rem it collapses to a single stacked column
-  (Diagram, Distance, Diameter) down to phone portrait. Controls wrap; the canvas
-  scales (keeping original internal stage coordinates) with preserved aspect ratio.
-  Usable at 200% zoom.
+- Diagram is a full-width box on top; Distance and Diameter sit below in the
+  foundation `.app-layout` (side by side on PC, collapsing to stacked at the
+  foundation's 56rem breakpoint). There are **no sim-specific breakpoints** — the
+  shared template governs the multi-column responsiveness. The canvas scales
+  (keeping original internal stage coordinates) with preserved aspect ratio. Usable
+  at 200% zoom.
 - The small-angle equation is a single math expression; on very narrow widths it
   scrolls horizontally **within its own box** (math is exempt from 1.4.10
   reflow). Its value is also available in the slider output and live region.
@@ -89,3 +95,80 @@ unmodified.
 Automated checks and this review do not replace **human screen-reader QA**
 (NVDA / JAWS / VoiceOver) and real keyboard-only testing, which should be done
 before release.
+
+---
+
+## AUDIO / SCREEN-READER PASS
+
+An accessibility-only retrofit to make the sim fully usable by audio alone (NVDA
+on Windows, VoiceOver on macOS), targeting standard ARIA that works in both. **No
+behavior, layout, visuals, physics, or on-screen text were changed**; MathJax,
+responsiveness, and cross-browser behavior were re-verified afterward. Foundation
+files are untouched; all new logic is in `simulation.js`, no new styling needed.
+
+### Values made units-complete (no bare numbers)
+The sim's quantities are in generic **"units"** (its own unit word); the computed
+angle is in **arcseconds**.
+
+- **Distance slider** (`#distance-range`): `aria-valuetext` carries the spoken
+  value **with unit**, e.g. `"40.0 units"`, kept in sync with the visible value
+  and precision on every change (drag, keyboard, preset ease). The `<label
+  for="distance-range">distance:</label>` supplies the quantity name, so a screen
+  reader speaks **"distance, 40.0 units"**. (The old `aria-describedby` was
+  removed so "units" isn't spoken twice.)
+- **Diameter slider** (`#diameter-range`): same pattern → **"diameter, 2.0 units"**.
+- **Preset buttons**: each given a descriptive accessible name via `aria-label`
+  so it speaks the quantity + value + unit instead of a bare number —
+  `"Set distance to 20 units"` … `"Set distance to 60 units"`, and
+  `"Set diameter to 1 units"` … `"Set diameter to 3 units"` ("units" kept for
+  consistency with the sim's wording).
+- **Visual value echoes** (`<output>` "40.0" and the "units" span) are marked
+  `aria-hidden="true"` — they duplicate what the slider's `aria-valuetext` already
+  speaks, so hiding them from the reader avoids a redundant bare "40.0" in browse
+  mode. They remain fully visible on screen.
+
+### Live-region status wording
+A single polite live region (`#stage-desc`, which also serves as the canvas's
+`aria-describedby`) is updated **from the sim's state on commit only** (slider
+release / `change`, end of a preset ease, end of a ball drag, and Reset) — never
+per animation tick, so audio users aren't flooded. Wording (units-complete):
+
+> "Ball of linear diameter 2.0 units at a distance of 40.0 units. Angular size by
+> the small-angle approximation: 10313.3 arcseconds."
+
+Per-tick feedback while arrowing a slider comes from the slider's own
+`aria-valuetext` (standard SR behavior), not from the live region. The unused
+empty `#sr-status` region was removed so there is exactly one status region and no
+double-announcements.
+
+### Canvas description approach
+The `<canvas>` is `role="img"` with `aria-label="Small-angle diagram"` and
+`aria-describedby="stage-desc"`. `#stage-desc` holds the current-state sentence
+above, updated from state, so the otherwise-invisible diagram is reachable by ear.
+The decorative α overlay is `aria-hidden="true"` (its meaning is given in prose).
+
+### Equation
+The MathJax equation (`#angle-eqn`) is `aria-hidden="true"` and paired with a
+units-complete spoken companion (`#angle-eqn-sr`, `.sr-only`), set via
+`klunlShowEquation`:
+
+> "Alpha equals 206,265 times linear diameter over distance, equals 10313.3
+> arcseconds, for a linear diameter of 2.0 units and a distance of 40.0 units."
+
+This gives one clean, units-complete reading rather than letting the symbolic
+MathJax and a prose description both be spoken. The visual equation and its
+right-click MathJax menu are unaffected.
+
+### Unit-word mappings applied
+- generic unit → spoken **"units"** (matches the sim's own label)
+- `arcsec` → **"arcseconds"**
+- The constant `206{,}265` and the words "linear diameter" / "distance" are spoken
+  as words in the equation companion.
+- No negative quantities occur in this sim, so no "minus"/"negative" handling is
+  needed.
+
+### Not verified by machine
+Screen-reader compatibility is **not** claimed as verified. The accessibility tree
+was reasoned about and inspected (DevTools/DOM), but final confirmation requires a
+**human listening test on NVDA (Windows; Chrome + Firefox) and VoiceOver (macOS;
+Chrome + Safari)**.

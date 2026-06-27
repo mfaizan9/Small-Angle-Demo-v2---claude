@@ -72,17 +72,35 @@ Only the genuinely code-drawn art — the tangent lines and the angle arc — is
 recreated on the canvas (there is no exported file for it). The formula and the
 α label are real HTML typeset by MathJax (see ACCESSIBILITY.md).
 
-## contents.json
-The shipped `foundation/contents.json` **already contained** the
-`smallAngleDemo` entry (title "Small-Angle Approximation Demonstrator", version
-2.0, About text, `help.content = ""` so no Help button — the original Title Bar
-had `helpLinkageName = ""`). No edit was needed; the whole `foundation/` folder
-was copied in byte-for-byte (verified by SHA-256 against the source).
+## contents.json  (IMPORTANT — shared master is currently invalid JSON)
+`foundation/kl-unl.css`, `kl-unl.js`, and `kl-unl-masthead.js` are copied in
+byte-for-byte (SHA-256 verified). **The supplied shared `contents.json` master is
+not valid JSON** and the masthead's `JSON.parse` fails on it, breaking the title /
+Reset / About for *every* sim. Defects found:
+- Raw newline/tab characters inside string literals at **lines 201, 440, 917,
+  1156, 1224** (JSON strings may not contain literal control characters).
+- **Unescaped double-quotes** in HTML attributes, e.g. the Venus-phases entry has
+  `href="../venusphases"` where it must be `href=\"../venusphases\"` (the bare `"`
+  closes the JSON string early). Likely more than one.
 
-## Animation / timing
+So `html5/foundation/contents.json` here is a **valid per-sim copy containing only
+the `smallAngleDemo` entry** (the prompt's per-sim model), so the build works.
+`help.content = ""` → no Help button (the original Title Bar had
+`helpLinkageName = ""`). **Replace this file with the shared master once that file
+parses as valid JSON.** Separately, the *About duplication* you noticed is in the
+foundation masthead (`openModal` puts the About HTML in the visible body **and** in
+the `.sr-only` `#sr-description-mh`, which is the Close button's `aria-describedby`,
+so a screen reader announces About twice) — that's a foundation file, not edited here.
+
+## Animation / timing / smoothing
 `onEnterFrame` → a single `requestAnimationFrame` loop that runs **only while an
 ease is in progress** (`animating` flag), using `performance.now()` for
-`getTimer()` and the original 300 ms constants. Idle state runs no loop.
+`getTimer()` and the original 300 ms cubic-ease constants. The original eased only
+the preset transitions; **per request the easing now also applies to slider and
+ball-drag changes.** It is implemented so the eased value (`disp`) drives **only
+the canvas** (ball/rays/arc/α glide), while the slider, its ARIA, and the readouts
+use the immediate value (`state`) — so the picture smooths without the slider thumb
+fighting the user or the screen reader announcing lagging values.
 
 ## Deviations from the original (Goal B over Goal A)
 1. **Chrome replaced by the KL-UNL shell.** The original canvas-drawn Title Bar,
@@ -95,12 +113,16 @@ ease is in progress** (`animating` flag), using `performance.now()` for
 3. **Formula & α moved off the canvas into HTML/MathJax** so every math symbol is
    selectable, zoomable, and exposes the MathJax context menu (prompt rule 8/8a).
    The original baked them as Symbol-font text fields/shapes.
-4. **Layout is panel-structured, not the Flash pixel layout.** Three separate
-   panels (Diagram, Distance, Diameter). On web/wide widths the Diagram fills the
-   left column while Distance and Diameter stack in the right column with equal
-   width and equal height, the Diagram's height equalling the two combined (top
-   and bottom edges aligned); below ~60rem it collapses to one stacked column
-   (Diagram, Distance, Diameter), down to phone portrait.
+4. **Layout is panel-structured, not the Flash pixel layout.** The Diagram is a
+   full-width box on top (so the wide/short diagram and its ball stay legible);
+   Distance and Diameter sit below in the foundation `.app-layout`, which places
+   them **side by side on PC and collapses them to stacked at the foundation's own
+   56rem breakpoint**. The multi-column responsiveness is therefore the template's —
+   **there are no sim-specific breakpoints in `styles/styles.css`**, so updating the
+   shared template updates every sim. The only sim CSS is cosmetic: equal gaps
+   between the three boxes (and zeroing `.app-layout`'s 0.25rem top padding so the
+   Diagram→controls gap equals the Distance↔Diameter gap). Note the two control
+   boxes inherit the template's `25rem | 1fr` columns, so they are not equal width.
 5. **Observer faces the ball** (export/original faced away) and **the angle is
    marked by a small arc at the vertex** at display radius `ANGLE_MARK_R = 54` px
    instead of the source's `arcRadius = 200` (which, for these small angles,
