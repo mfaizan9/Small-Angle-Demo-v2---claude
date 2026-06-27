@@ -72,9 +72,23 @@ Only the genuinely code-drawn art — the tangent lines and the angle arc — is
 recreated on the canvas (there is no exported file for it). The formula and the
 α label are real HTML typeset by MathJax (see ACCESSIBILITY.md).
 
+## Foundation: one masthead path fix (otherwise byte-for-byte)
+`foundation/kl-unl.css` and `kl-unl.js` are copied in byte-for-byte (SHA-256
+verified). `kl-unl-masthead.js` has **one deliberate one-line fix** (everything
+else identical): its shadow-DOM stylesheet link was
+`<link href="../foundation/kl-unl.css">` → changed to `<link href="foundation/kl-unl.css">`.
+The `../` only resolves correctly when `index.html` is served at the site root;
+on any sub-path host (e.g. a GitHub **project** page at `user.github.io/<repo>/`)
+it climbs above the repo and 404s, so the masthead's shadow DOM loses the
+`.sr-only` rule and the screen-reader-only copy of the About text becomes
+**visible — i.e. the About text appears duplicated.** Because `foundation/` is
+always a child of `index.html` in this layout, dropping the `../` makes the path
+correct in every deployment (verified: stylesheet loads, the duplicate copy is
+hidden again). **Apply this same one-line change to your shared foundation master**
+so all sims get it and re-syncing doesn't revert it.
+
 ## contents.json  (IMPORTANT — shared master is currently invalid JSON)
-`foundation/kl-unl.css`, `kl-unl.js`, and `kl-unl-masthead.js` are copied in
-byte-for-byte (SHA-256 verified). **The supplied shared `contents.json` master is
+**The supplied shared `contents.json` master is
 not valid JSON** and the masthead's `JSON.parse` fails on it, breaking the title /
 Reset / About for *every* sim. Defects found:
 - Raw newline/tab characters inside string literals at **lines 201, 440, 917,
@@ -87,10 +101,8 @@ So `html5/foundation/contents.json` here is a **valid per-sim copy containing on
 the `smallAngleDemo` entry** (the prompt's per-sim model), so the build works.
 `help.content = ""` → no Help button (the original Title Bar had
 `helpLinkageName = ""`). **Replace this file with the shared master once that file
-parses as valid JSON.** Separately, the *About duplication* you noticed is in the
-foundation masthead (`openModal` puts the About HTML in the visible body **and** in
-the `.sr-only` `#sr-description-mh`, which is the Close button's `aria-describedby`,
-so a screen reader announces About twice) — that's a foundation file, not edited here.
+parses as valid JSON.** (The *About duplication* on the hosted site was the
+masthead-path bug fixed above, not a data problem.)
 
 ## Animation / timing / smoothing
 `onEnterFrame` → a single `requestAnimationFrame` loop that runs **only while an
